@@ -375,10 +375,19 @@ How the workflow treats them:
   request. Without an `e2e` section the pull request says "End to end: not
   checked".
 
+- They run in the sandbox like the proof (see "How the tests are run"
+  below), but with internet access, because they talk to real services.
+
 Use a separate key with low limits for these tests, not a personal one. The
-caller workflow must pass the repository's secrets to the action
-(`secrets: ${{ toJSON(secrets) }}`, see Step 3); the action only reads the
-names you list.
+caller workflow must pass exactly these secrets to the action, by name:
+
+```yaml
+          secrets: |
+            {"E2E_ANTHROPIC_KEY": ${{ toJSON(secrets.E2E_ANTHROPIC_KEY) }}}
+```
+
+Do not pass `${{ toJSON(secrets) }}`: that hands every secret of the
+repository to the action, including ones the end-to-end tests never use.
 
 ### Step 2: Give the agent a test it can copy
 
@@ -398,6 +407,22 @@ indie-chat's example (`test/helpers/server.mjs` and `test/server.test.mjs`):
 
 Tests must not use real external services or secrets. Use stand-ins like
 these.
+
+#### How the tests are run
+
+The workflow runs the proof (the regression test, `checks`, the whole
+suite) in a sandbox, because it runs code the agent has just written:
+
+- **no internet access**; `127.0.0.1` works, so a test can start the app
+  and stand-ins on local ports;
+- the system is read-only: a test can write only inside the checkout and in
+  `/tmp` (a new, empty folder for each command); `.git` is read-only too;
+- no `sudo`, and no view of the runner's other processes;
+- every process a command starts is stopped when the command ends.
+
+A test that needs the internet therefore fails in the proof, and the issue
+gets a comment saying the change could not be proven. Tests against real
+services belong in `e2e` (above).
 
 ### Step 3: Add the workflow
 
@@ -430,8 +455,9 @@ jobs:
           issue: ${{ github.event.issue.number }}
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github-token: ${{ github.token }}
-          # for the end-to-end check: only the names in e2e.secrets are used
-          secrets: ${{ toJSON(secrets) }}
+          # only with an e2e section: its secrets, by name (see End-to-end tests)
+          # secrets: |
+          #   {"E2E_ANTHROPIC_KEY": ${{ toJSON(secrets.E2E_ANTHROPIC_KEY) }}}
 ```
 
 Workflows that run on `issues` events are read from the **default branch**,

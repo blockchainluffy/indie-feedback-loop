@@ -1,11 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execSync } from 'node:child_process';
+import { execSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { prove, parseCheck, criteriaIds, isTestFile, prSummary } from '../core.mjs';
+import { prove, parseCheck, criteriaIds, isTestFile, prSummary, sh, fullDiff } from '../core.mjs';
 import { parseRepoConfig } from '../../lib/repo-config.mjs';
+
+/* The repo's commands run in bubblewrap (core.mjs sh). Where it cannot run
+   (macOS, a container without user namespaces), these tests run the commands
+   directly and skip the sandbox's own tests. */
+const BWRAP = spawnSync('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-all', 'true']).status === 0;
+if (!BWRAP) process.env.IMPLEMENT_SANDBOX = 'off';
+const sandboxTest = BWRAP ? test : test.skip;
 
 const CONFIG = parseRepoConfig(`
 checks: [node --check add.js]
@@ -119,4 +126,69 @@ e2e: { run: ["printf 'key=%s other=%s' \\"$E2E_KEY\\" \\"$OTHER_SECRET\\"; [ -n 
   assert.equal(missing.ok, false);
   assert.match(missing.reason, /not set in the repository: E2E_KEY/);
   assert.deepEqual(runE2E(dir, parseRepoConfig('tests: { run: "true", one: "true {file}", dir: test/ }').config, all), { ran: false, ok: true, reason: 'no e2e in .indie-feedback-loop.yml' });
+});
+
+test('the workflow\'s git commands run no hook from the checkout', () => {
+  const r = repo();
+  r.w('.git/hooks/post-checkout', '#!/bin/sh\ntouch "$(git rev-parse --show-toplevel)/hook-ran"\n');
+  fs.chmodSync(path.join(r.dir, '.git/hooks/post-checkout'), 0o755);
+  r.w('test/add.test.mjs', REPRO);
+  r.w('add.js', 'export const add = (a, b) => a + b;\n');
+  assert.equal(prove(r.dir, CONFIG).ok, true);
+  assert.match(fullDiff(r.dir), /a \+ b/);
+  assert.equal(fs.existsSync(path.join(r.dir, 'hook-ran')), false, 'git checkout ran the post-checkout hook');
+});
+
+sandboxTest('sandbox: no network but loopback, and the end-to-end tests get the network', () => {
+  const dir = repo().dir;
+  const out = sh(`node -e "require('net').connect(53, '1.1.1.1').on('error', e => { console.log(e.code); process.exit(3) }).on('connect', () => process.exit(0))"`, { cwd: dir });
+  assert.equal(out.code, 3, 'reached the internet: ' + out.output);
+  const local = sh(`node -e "const s = require('net').createServer(c => c.end('hi')).listen(0, '127.0.0.1', () => require('net').connect(s.address().port, '127.0.0.1').on('data', d => { console.log(String(d)); process.exit(0) }))"`, { cwd: dir });
+  assert.equal(local.code, 0, local.output);
+  assert.match(local.output, /hi/);
+  /* with network: the sandbox shares the runner's network (the loopback check
+     works either way; the internet may be blocked by the machine itself) */
+  assert.equal(sh('true', { cwd: dir, network: true }).code, 0);
+});
+
+sandboxTest('sandbox: only the checkout and a private /tmp are writable; .git and home are not', () => {
+  const r = repo();
+  const home = os.homedir();
+  const res = sh(`echo x > inside.txt && echo x > /tmp/scratch.txt && cat /tmp/scratch.txt >/dev/null && ! (echo x > .git/hooks/pre-commit) 2>/dev/null && ! (echo x >> .git/config) 2>/dev/null && ! (echo x > "${home}/sandbox-probe") 2>/dev/null && echo ok`, { cwd: r.dir });
+  assert.equal(res.code, 0, res.output);
+  assert.match(res.output, /ok/);
+  assert.ok(fs.existsSync(path.join(r.dir, 'inside.txt')));
+  assert.equal(fs.existsSync('/tmp/scratch.txt'), false, "the sandbox's /tmp is its own");
+  assert.equal(fs.existsSync(path.join(r.dir, '.git/hooks/pre-commit')), false);
+  assert.equal(fs.existsSync(path.join(home, 'sandbox-probe')), false);
+});
+
+sandboxTest('sandbox: no credentials, no view of other processes, no privileges, nothing left running', async () => {
+  const dir = repo().dir;
+  /* another process on the runner whose environment holds a token */
+  const other = spawn('sleep', ['30'], { env: { ...process.env, PUSH_TOKEN: 'tok-visible-only-outside' }, stdio: 'ignore' });
+  try {
+    /* control: outside the sandbox the token is readable (once sleep has started) */
+    let seen = '';
+    for (let i = 0; i < 40 && !/environ/.test(seen); i++) {
+      await new Promise(res => setTimeout(res, 50));
+      seen = spawnSync('sh', ['-c', 'grep -l tok-visible-only-outside /proc/[0-9]*/environ 2>/dev/null'], { encoding: 'utf8' }).stdout;
+    }
+    assert.match(seen, /environ/, 'control: outside the sandbox the token is readable');
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = 'oauth-must-not-reach-tests';
+    const res = sh('env; grep -l tok-visible-only-outside /proc/[0-9]*/environ 2>/dev/null; grep NoNewPrivs /proc/self/status', { cwd: dir });
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    assert.doesNotMatch(res.output, /oauth-must-not-reach-tests/);
+    assert.doesNotMatch(res.output, /environ/, 'the sandbox sees another process: ' + res.output);
+    assert.match(res.output, /NoNewPrivs:\s*1/, 'sudo and other setuid programs must not work');
+  } finally { other.kill(); }
+  /* a background process the tests start does not outlive them */
+  const bg = sh('(setsid sleep 6123 &) ; echo started', { cwd: dir });
+  assert.match(bg.output, /started/);
+  const running = () => fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).some(p => {
+    try { return fs.readFileSync(`/proc/${p}/cmdline`, 'utf8') === 'sleep\u00006123\u0000'; } catch { return false; }
+  });
+  /* the kernel ends the sandbox's processes right after it exits; allow it a moment */
+  for (let i = 0; i < 20 && running(); i++) await new Promise(res => setTimeout(res, 50));
+  assert.equal(running(), false, 'a process started in the sandbox is still running');
 });

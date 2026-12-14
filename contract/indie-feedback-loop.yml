@@ -27,7 +27,8 @@ tests:
 
 # Optional: the repo's own end-to-end tests against REAL services. The
 # workflow runs them after the proof, for a proven fix only, in a separate
-# step with exactly the secrets named here (Actions secrets of the repo). A
+# step with exactly the secrets named here (Actions secrets of the repo,
+# which the caller workflow passes to the action by name). A
 # required check that fails means no pull request. People write and own these
 # tests: e2e.dir is protected from the agent, and the agent cannot run them.
 # e2e:
