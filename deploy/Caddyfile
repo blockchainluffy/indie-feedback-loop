@@ -2,9 +2,12 @@
 # (ports 80 and 443 must reach this host, and the name must point at it).
 {$FEEDBACK_DOMAIN} {
 	encode gzip
-	# reports carry screenshots (3 x 2 MB, base64) and text
+	# reports carry text, up to 3 screenshots (2 MB each) and one screen
+	# recording (up to 25 MB), base64 in JSON. The same limit as the judge
+	# (express.json 40mb) and indie-chat's feedback route: Express's "mb"
+	# is 2^20 bytes, which is Caddy's MiB, not its MB.
 	request_body {
-		max_size 12MB
+		max_size 40MiB
 	}
 	@allowed path /feedback /health
 	handle @allowed {
