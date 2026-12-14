@@ -1,6 +1,6 @@
 /* Workflow step, after run.mjs: the end-to-end check, for a proven fix only.
-   It runs in its own step so the secrets it needs (E2E_SECRETS, the caller's
-   toJSON(secrets)) are never in the environment of the model's run. A
+   It runs in its own step so the secrets it needs (E2E_SECRETS, which the
+   caller passes by name) are never in the environment of the model's run. A
    required check that fails turns "proven" into "unproven": no pull request.
    Writes .implement/e2e.json and updates .implement/outcome.json. */
 import fs from 'node:fs';

@@ -15,7 +15,11 @@
 # The issue text is untrusted. The model gets file tools and the repo's own
 # test commands only (no git push, no gh, no network tools), no GitHub token
 # in its step, and the subscription token is scrubbed from the commands it
-# runs. Its claims are not trusted either: run.mjs measures.
+# runs. Its claims are not trusted either: run.mjs measures. The workflow's
+# own runs of the repo's tests and checks (the proof, the end-to-end check)
+# happen in a bubblewrap sandbox (implement/core.mjs sh): no network, .git
+# read-only, no sudo, no view of other processes, nothing left running. So
+# the code the model wrote cannot reach the push token in the later steps.
 name: Implement an issue
 description: Implement a labelled issue (a bug or a feature request), prove the change, open a draft pull request
 
@@ -31,9 +35,11 @@ inputs:
     required: true
   secrets:
     description: >-
-      toJSON(secrets) from the caller, for the end-to-end check. Only the
-      names .indie-feedback-loop.yml lists under e2e.secrets are used, and only in
-      the end-to-end step, never where the model runs.
+      Only for the end-to-end check: a JSON object of the secrets that
+      .indie-feedback-loop.yml lists under e2e.secrets, passed by name (see
+      examples/caller.yml). Do not pass toJSON(secrets): that hands over every secret of the
+      repository. They are used only in the end-to-end step, never where the
+      model runs.
     required: false
     default: "{}"
   # The tracking board (optional). Without project-owner and project-number
@@ -156,18 +162,20 @@ runs:
 
     # The agent's commands run in Claude Code's sandbox: with
     # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB set (run.mjs), every Bash call is
-    # sandboxed on Linux, and the sandbox needs bubblewrap and socat. Ubuntu
-    # 24.04 also stops bubblewrap through AppArmor's limit on unprivileged user
-    # namespaces; that is lifted on this throwaway runner only. Without this,
-    # every command the agent tries is refused ("sandbox needs socat").
-    - name: Sandbox for the agent's commands
+    # sandboxed on Linux, and the sandbox needs bubblewrap and socat. The
+    # workflow's own runs of the tests (the proof) use bubblewrap directly.
+    # Ubuntu 24.04 also stops bubblewrap through AppArmor's limit on
+    # unprivileged user namespaces; that is lifted on this throwaway runner
+    # only. Without this, every command the agent tries is refused ("sandbox
+    # needs socat"), and every proof fails.
+    - name: Sandbox for the agent's commands and the proof
       shell: bash
       run: |
         sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap socat > /dev/null
         if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ]; then
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
         fi
-        bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-net true \
+        bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent true \
           && echo "sandbox: bubblewrap $(bwrap --version | cut -d' ' -f2) works" \
           || { echo "::error::bubblewrap cannot start on this runner, so the agent could not run any command"; exit 1; }
 
@@ -197,7 +205,9 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         BASE: ${{ github.event.repository.default_branch }}
+      # hooks off: the commit and the push run no script from the checkout
       run: |
+        git config core.hooksPath /dev/null
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git checkout -B "$BRANCH"

@@ -36,8 +36,11 @@ jobs:
           issue: ${{ github.event.issue.number }}
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github-token: ${{ github.token }}
-          # for the end-to-end check: only the names in e2e.secrets are used
-          secrets: ${{ toJSON(secrets) }}
+          # Only with an e2e section in .indie-feedback-loop.yml: pass exactly
+          # the secrets its e2e.secrets names, by name. Never toJSON(secrets),
+          # which would hand over every secret of the repository.
+          # secrets: |
+          #   {"E2E_ANTHROPIC_KEY": ${{ toJSON(secrets.E2E_ANTHROPIC_KEY) }}}
           # the tracking board: its owner, its number (an organisation or
           # environment variable; unset = no board) and the GitHub App
           project-owner: brainbot-com

@@ -6,7 +6,7 @@
    test FAILS on the code without the fix and PASSES with it, and the repo's
    checks and whole suite pass. The fix is taken out and put back with git
    (a patch of the non-test changes), so the test runs against exactly the
-   code the change started from. */
+   code the change started from. The repo's commands run in a sandbox (sh). */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,15 +22,58 @@ export function cleanEnv(env = process.env) {
   for (const k of ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN', 'NODE_TEST_CONTEXT', 'E2E_SECRETS']) delete out[k];
   return out;
 }
-export function sh(cmd, { cwd, timeoutMs = 15 * 60 * 1000, env = {} } = {}) {
-  const r = spawnSync('sh', ['-c', cmd], { cwd, env: { ...cleanEnv(), ...env }, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
+/* The repo's commands (its tests, checks and end-to-end tests) run code the
+   model has just written, on the runner that later pushes the branch. So
+   they run in a bubblewrap sandbox:
+   - the whole system is read-only; only the checkout is writable, and /tmp
+     is a new, empty folder;
+   - .git stays read-only, so no hook or git setting can be planted for the
+     workflow's own git commands that run later;
+   - own process space: the runner's other processes (and their
+     environments, which hold the tokens) are invisible, and every process
+     the command starts is killed when it ends;
+   - no network, except loopback (127.0.0.1), so tests can start local
+     servers; the end-to-end tests get the network, which they need;
+   - no sudo: bubblewrap sets no_new_privs, so setuid programs do not work.
+   The app's setup commands (setup.mjs) run before the model has changed
+   anything, so they run the repository's own code, need the internet and
+   write caches in the home folder: they pass sandbox: false.
+   IMPLEMENT_SANDBOX=off runs the commands directly; it is only for this
+   repo's own tests on a machine without bubblewrap. */
+export const sandboxOn = (env = process.env) => env.IMPLEMENT_SANDBOX !== 'off';
+export function sandboxArgs(cwd, { network = false } = {}) {
+  const root = path.resolve(cwd);
+  return ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp',
+    '--bind', root, root, '--ro-bind-try', path.join(root, '.git'), path.join(root, '.git'),
+    '--unshare-all', ...(network ? ['--share-net'] : []), '--die-with-parent', '--new-session',
+    '--chdir', root, '--', 'sh', '-c'];
+}
+/* The home folder is read-only in the sandbox, so npm gets its cache (and
+   its logs) in the sandbox's /tmp. */
+const SANDBOX_ENV = { npm_config_cache: '/tmp/.npm', npm_config_update_notifier: 'false' };
+export const NO_NETWORK_NOTE = 'The tests and checks run in a sandbox without internet access (only 127.0.0.1 works). Tests must use local stand-ins for outside services; see "Tests must not use real external services" in docs/integration.md.';
+
+export function sh(cmd, { cwd, timeoutMs = 15 * 60 * 1000, env = {}, network = false, sandbox: wanted = true } = {}) {
+  const sandbox = wanted && sandboxOn();
+  const [bin, args] = sandbox ? ['bwrap', [...sandboxArgs(cwd, { network }), cmd]] : ['sh', ['-c', cmd]];
+  const r = spawnSync(bin, args, { cwd, env: { ...cleanEnv(), ...(sandbox ? SANDBOX_ENV : {}), ...env }, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
+  if (r.error && r.error.code === 'ENOENT') return { cmd, code: 'no sandbox', output: 'bubblewrap (bwrap) is not installed, so the command was not run' };
   const output = ((r.stdout || '') + (r.stderr || '')).slice(-TAIL);
   return { cmd, code: r.status === null ? (r.error ? 'timeout' : 'killed') : r.status, output };
 }
+/* The workflow's own git commands: without the credentials in their
+   environment, and with hooks switched off. */
 function git(args, cwd) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, env: cleanEnv(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error('git ' + args.join(' ') + ': ' + (r.stderr || r.stdout).trim().slice(0, 300));
   return r.stdout;
+}
+
+/* the whole change against HEAD, new files included, as a diff */
+export function fullDiff(cwd) {
+  git(['add', '-A'], cwd);
+  try { return git(['diff', '--cached', 'HEAD'], cwd); }
+  finally { git(['reset', '-q'], cwd); }
 }
 
 /* what changed against HEAD, as [{ status: 'A'|'M'|'D', file }] (renames split) */
@@ -89,8 +132,9 @@ export function prove(cwd, config) {
 }
 
 /* The end-to-end check: the repo's own scenario tests (e2e.run) against real
-   services, with exactly the secrets e2e.secrets names, taken from all of the
-   repo's secrets (the caller passes toJSON(secrets)). Output goes onto
+   services, with exactly the secrets e2e.secrets names, taken from the
+   secrets the caller passes by name. They run in the sandbox too, but with
+   the network. Output goes onto
    GitHub, so every secret value is blanked out of it. A missing secret is a
    failure, not a skipped check. Returns { ran, ok, required, steps, reason }. */
 export function runE2E(cwd, config, allSecrets) {
@@ -102,7 +146,7 @@ export function runE2E(cwd, config, allSecrets) {
   const blank = t => e.secrets.reduce((s, n) => (env[n].length >= 4 ? s.split(env[n]).join(`[secret:${n}]`) : s), t);
   const steps = [];
   for (const cmd of e.run) {
-    const r = sh(cmd, { cwd, env, timeoutMs: 20 * 60 * 1000 });
+    const r = sh(cmd, { cwd, env, timeoutMs: 20 * 60 * 1000, network: true });
     steps.push({ step: 'end to end', cmd, code: r.code, output: blank(r.output), pass: r.code === 0 });
     if (r.code !== 0) break;
   }

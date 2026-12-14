@@ -5,7 +5,7 @@
    @mentions in it are defused. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { prSummary } from './core.mjs';
+import { prSummary, NO_NETWORK_NOTE } from './core.mjs';
 
 const OUT = '.implement';
 const read = f => JSON.parse(fs.readFileSync(path.join(OUT, f), 'utf8'));
@@ -60,7 +60,11 @@ if (outcome.status === 'proven') {
                `${tick(pc.safe)} it is a safe, in-scope change for one pull request`, ...(pc.reasons || []).map(r => '- ' + quiet(r)),
                '', 'Edit the issue and add the label again to retry.');
   }
-  if (last.proof && last.proof.steps && last.proof.steps.length) lines.push('', proofTable(last.proof));
+  if (last.proof && last.proof.steps && last.proof.steps.length) {
+    lines.push('', proofTable(last.proof));
+    /* a failed test may have needed the internet, which the sandbox does not give */
+    if (last.proof.steps.some(s => !s.pass)) lines.push('', NO_NETWORK_NOTE);
+  }
   if (outcome.e2e && outcome.e2e.ran !== undefined && (outcome.e2e.ran || !outcome.e2e.ok)) lines.push('', ...e2eLines(outcome.e2e));
   if (last.check && last.check.criteria) lines.push('', ...last.check.criteria.map(x => `${tick(x.met)} **${x.id}**: ${quiet(x.why)}`), ...(last.check.reasons || []).map(r => '- ' + quiet(r)));
   if (last.check && last.check.unrelatedFiles && last.check.unrelatedFiles.length) lines.push('', '- Files that are not part of the change: ' + last.check.unrelatedFiles.map(f => '`' + quiet(f) + '`').join(', '));

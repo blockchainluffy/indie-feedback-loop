@@ -104,7 +104,8 @@ What a run does (`implement/run.mjs`):
    has file tools and only the commands in `.indie-feedback-loop.yml`. It has no git
    push and no GitHub token, and the subscription token is scrubbed from what
    its commands see.
-2. **Prove** (the workflow itself, `implement/core.mjs`):
+2. **Prove** (the workflow itself, `implement/core.mjs`, running the
+   repo's commands in a sandbox: no internet, `.git` read-only, no `sudo`):
    - nothing protected was touched, and a new test exists under `tests.dir`;
    - the test FAILS with the source changes taken out, and PASSES with them;
    - the checks and the whole suite pass.

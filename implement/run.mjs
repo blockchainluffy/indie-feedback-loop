@@ -19,7 +19,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readRepoConfig, allowedBash } from '../lib/repo-config.mjs';
-import { prove, parseCheck, parsePrecheck, criteriaIds, changes } from './core.mjs';
+import { prove, parseCheck, parsePrecheck, criteriaIds, changes, fullDiff } from './core.mjs';
 
 const HERE = import.meta.dirname;
 const OUT = '.implement';
@@ -30,10 +30,16 @@ const MAX_ATTEMPTS = 2;
 const TMP = path.resolve(OUT, 'tmp');
 fs.mkdirSync(TMP, { recursive: true });
 
+/* The model may not change .git: a hook or a git setting written there
+   would run in the workflow's own git commands later (Claude Code's sandbox
+   already keeps its shell commands out of .git/hooks and .git/config). */
+const DENIED = ['Edit(.git/**)', 'Write(.git/**)'];
+
 /* one headless Claude Code run; returns its JSON result (or an error result) */
 function claude({ prompt, system, model, tools, allowed, maxTurns }) {
   const args = ['-p', prompt, '--model', model, '--max-turns', String(maxTurns), '--no-session-persistence',
-    '--tools', tools.join(','), '--allowedTools', allowed.join(','), '--permission-mode', 'dontAsk', '--output-format', 'json',
+    '--tools', tools.join(','), '--allowedTools', allowed.join(','), '--disallowedTools', DENIED.join(','),
+    '--permission-mode', 'dontAsk', '--output-format', 'json',
     ...(system ? ['--append-system-prompt', system] : [])];
   const r = spawnSync(process.env.CLAUDE_BIN || 'claude', args, {
     encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60 * 1000,
@@ -46,6 +52,13 @@ function claude({ prompt, system, model, tools, allowed, maxTurns }) {
   try { return JSON.parse(r.stdout); }
   catch { return { is_error: true, subtype: 'no_result', result: ((r.stderr || '') + (r.stdout || '')).slice(-1500) || 'Claude Code exited ' + r.status }; }
 }
+
+/* which tool calls Claude Code refused (a command outside the allow list, a
+   write into .git), so a run log shows what the model tried */
+const deniedCalls = r => (r.permission_denials || []).slice(0, 30).map(d => {
+  const i = d.tool_input || {};
+  return `${d.tool_name}: ${String(i.command || i.file_path || i.pattern || i.path || '').slice(0, 200)}`;
+});
 
 /* the run's rules, then the coding principles the change must follow */
 const implementSystem = fill('rules.md', { PROTECTED: config.protected.map(p => '`' + p + '`').join(', ') })
@@ -73,7 +86,7 @@ for (let attempt = 1; attempt <= MAX_ATTEMPTS && !['declined', 'error'].includes
   });
   console.log(`attempt ${attempt}: implementing`);
   const impl = claude({ prompt, system: implementSystem, model: 'opus', tools: ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash'], allowed, maxTurns: 80 });
-  const record = { attempt, implementer: { turns: impl.num_turns, subtype: impl.subtype, denied: (impl.permission_denials || []).length } };
+  const record = { attempt, implementer: { turns: impl.num_turns, subtype: impl.subtype, denied: (impl.permission_denials || []).length, deniedCalls: deniedCalls(impl) } };
   outcome.attempts.push(record);
   outcome.summary = impl.result || '';
   if (impl.is_error) {
@@ -96,7 +109,7 @@ for (let attempt = 1; attempt <= MAX_ATTEMPTS && !['declined', 'error'].includes
   }
 
   console.log(`attempt ${attempt}: independent check`);
-  fs.writeFileSync(path.join(OUT, 'fix.diff'), spawnSync('sh', ['-c', 'git add -A && git diff --cached HEAD; git reset -q'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout);
+  fs.writeFileSync(path.join(OUT, 'fix.diff'), fullDiff('.'));
   fs.writeFileSync(path.join(OUT, 'proof.md'), proof.steps.map(s => `- ${s.step}: \`${s.cmd}\` exited ${s.code}`).join('\n') + '\n');
   const ids = criteriaIds(issue.body);
   const verify = claude({
