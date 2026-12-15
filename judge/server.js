@@ -21,7 +21,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { validateReport, renderIssue, settle, checkIssue, filing } from './report.js';
+import { validateReport, renderIssue, settle, checkIssue, filing, postIssue } from './report.js';
 import { prepareCode, releaseCode, judge, extractFrames, JUDGE_APIS } from './judge.js';
 import { createRegistry, findUpstream } from './registry.js';
 import { readRepoConfig } from '../lib/repo-config.mjs';
@@ -107,7 +107,11 @@ async function gh(method, url, body) {
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(20000),
   });
-  if (!res.ok) throw new Error('GitHub ' + method + ' ' + url + ': ' + res.status + ' ' + (await res.text()).slice(0, 300));
+  if (!res.ok) {
+    const e = new Error('GitHub ' + method + ' ' + url + ': ' + res.status + ' ' + (await res.text()).slice(0, 300));
+    e.status = res.status;
+    throw e;
+  }
   return res.json();
 }
 /* the open issues the judge has filed in a repo, for spotting duplicates */
@@ -188,7 +192,7 @@ async function process1(id) {
       if (!target.repo) console.log(`${id}: feedback kept on the judge, FEEDBACK_REPO is not set`);
       else if (DRY) console.log(`${id}: dry run, issue.md written for ${target.repo}, nothing sent to GitHub`);
       else {
-        const made = await gh('POST', `/repos/${target.repo}/issues`, { title: target.title, body, labels: target.labels });
+        const made = await postIssue({ gh, repo: target.repo, title: target.title, body, labels: target.labels, reportId: id });
         const filed = { repo: target.repo, number: made.number, url: made.html_url };
         write(dir, 'filed.json', filed);
         console.log(`${id}: filed ${target.repo}#${made.number} ${made.html_url}`);

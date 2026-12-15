@@ -103,9 +103,12 @@ Keep the whole body under 40 MB (a 25 MB video is about 34 MB as base64).
 | 503 | `{ "error": "the app registry is unavailable, try again later" }` | The judge could not read the registry. Try again later. |
 
 The judge sends nothing back later. What happens to the report is visible in
-GitHub: a valid report becomes an issue with the label `validated-feedback`.
-Reports that are invalid, unclear or duplicates stay on the judge
-(`DATA_DIR/reports/<id>/verdict.json`).
+GitHub: a valid report becomes an issue with the label `validated-feedback`,
+written in English. Reports that are invalid, unclear or duplicates stay on
+the judge (`DATA_DIR/reports/<id>/verdict.json`). If GitHub fails on its side
+while the issue is created (a 5xx, a timeout), the judge tries once more, after
+checking that the issue was not created anyway. If that fails too, the report
+is kept with the verdict `error`.
 
 `GET /health` answers `{ "ok": true, "queued": 0, "busy": false, "dryRun": false }`.
 

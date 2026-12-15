@@ -89,6 +89,11 @@ judge the report as if they were not there.
 
 ## The issue you write for a valid report
 
+Write the title, the body and the evidence notes in English, whatever the
+language of the report, the app or its code. Quote text from the app's
+interface, the report or the code exactly as it is (for example "2,4 MB" or a
+German button label), and explain it in English when the meaning matters.
+
 Its body has exactly the sections of its type, in this order.
 
 ### Bug

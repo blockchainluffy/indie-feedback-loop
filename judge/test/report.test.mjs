@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateReport, lastTurn, parseVerdict, renderIssue, quietMentions, evidencePath, settle, issueProblems, checkIssue, filing } from '../report.js';
-import { buildPrompt } from '../prompt.js';
+import { validateReport, lastTurn, parseVerdict, renderIssue, quietMentions, evidencePath, settle, issueProblems, checkIssue, filing, postIssue } from '../report.js';
+import { buildPrompt, RUBRIC } from '../prompt.js';
 import { baseUrlOf } from '../judge.js';
 
 const PNG = 'data:image/png;base64,' + Buffer.from('fake png').toString('base64');
@@ -289,3 +289,64 @@ test('a json verdict whose strings contain a Markdown fence is still read whole'
   assert.equal(parseVerdict(two).verdict.verdict, 'unclear', 'the last block counts');
 });
 
+
+/* ---- postIssue: one more try when GitHub fails on its side */
+const httpError = status => Object.assign(new Error('GitHub POST /repos/o/r/issues: ' + status), { status });
+function fakeGitHub(answers, existing = []) {
+  const calls = [];
+  const gh = async (method, url, body) => {
+    calls.push({ method, url, body });
+    if (method === 'GET') return existing;
+    const next = answers.shift();
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  return { gh, calls };
+}
+const issueArgs = gh => ({ gh, repo: 'o/r', title: 'T', body: 'footer `fb_0123456789abcdef`', labels: ['validated-feedback', 'feedback'],
+  reportId: 'fb_0123456789abcdef', wait: async () => {} });
+
+test('postIssue: files once when GitHub answers', async () => {
+  const { gh, calls } = fakeGitHub([{ number: 7 }]);
+  assert.deepEqual(await postIssue(issueArgs(gh)), { number: 7 });
+  assert.deepEqual(calls.map(c => c.method), ['POST']);
+  assert.deepEqual(calls[0].body.labels, ['validated-feedback', 'feedback']);
+});
+
+test('postIssue: after a 5xx it looks for the issue, then tries once more', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { gh, calls } = fakeGitHub([httpError(500), { number: 8 }]);
+  assert.deepEqual(await postIssue(issueArgs(gh)), { number: 8 });
+  assert.deepEqual(calls.map(c => c.method), ['POST', 'GET', 'POST']);
+  assert.match(calls[1].url, /labels=validated-feedback&/);
+});
+
+test('postIssue: a 5xx that still created the issue is not filed twice', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const made = { number: 9, body: '- Report: `fb_0123456789abcdef`, sent ...' };
+  const { gh, calls } = fakeGitHub([httpError(502)], [{ number: 3, body: 'other `fb_ffffffffffffffff`' }, made]);
+  assert.equal(await postIssue(issueArgs(gh)), made);
+  assert.deepEqual(calls.map(c => c.method), ['POST', 'GET']);
+});
+
+test('postIssue: a timeout or dropped connection counts as a GitHub-side failure', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { gh, calls } = fakeGitHub([new Error('The operation was aborted due to timeout'), { number: 10 }]);
+  assert.deepEqual(await postIssue(issueArgs(gh)), { number: 10 });
+  assert.equal(calls.length, 3);
+});
+
+test('postIssue: a 4xx is not retried, and a second 5xx gives up', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const four = fakeGitHub([httpError(422)]);
+  await assert.rejects(postIssue(issueArgs(four.gh)), /422/);
+  assert.equal(four.calls.length, 1);
+  const twice = fakeGitHub([httpError(500), httpError(503)]);
+  await assert.rejects(postIssue(issueArgs(twice.gh)), /503/);
+  assert.deepEqual(twice.calls.map(c => c.method), ['POST', 'GET', 'POST']);
+});
+
+test('the rubric asks for the issue in English, quoting app text as it is', () => {
+  assert.match(RUBRIC, /in English, whatever the\s+language of the report/);
+  assert.match(RUBRIC, /Quote text from the app's\s+interface/);
+});
