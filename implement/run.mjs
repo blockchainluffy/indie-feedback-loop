@@ -82,7 +82,7 @@ for (let attempt = 1; attempt <= MAX_ATTEMPTS && !['declined', 'error'].includes
     TEST_DIR: config.tests.dir, TEST_ONE: config.tests.one, TESTS_RUN: config.tests.run,
     EXAMPLE: config.tests.example ? ` (for example \`${config.tests.example}\`)` : '',
     CHECKS: config.checks.length ? config.checks.map(c => '`' + c + '`').join(', ') : 'none',
-    RETRY: attempt > 1 ? `\n## This is attempt ${attempt}\n\nYour previous attempt is still in the working tree, and it was NOT accepted:\n\n${failure}\n\nFix that, keeping what was right.\n` : '',
+    RETRY: attempt > 1 ? `\n## This is attempt ${attempt}\n\nYour previous attempt is still in the working tree (a file you no longer want: empty it, and the workflow deletes it), and it was NOT accepted:\n\n${failure}\n\nFix that, keeping what was right.\n` : '',
   });
   console.log(`attempt ${attempt}: implementing`);
   const impl = claude({ prompt, system: implementSystem, model: 'opus', tools: ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash'], allowed, maxTurns: 80 });

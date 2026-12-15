@@ -86,11 +86,36 @@ export function changes(cwd) {
 
 /* a regression test: a file under tests.dir whose name says it is a test */
 export const isTestFile = (file, dir) => file.startsWith(dir) && /(^|[._-])(test|spec)s?([._-]|$)|^test_/i.test(path.basename(file));
-const SAFE_PATH = /^[\w./@+-]+$/;
+/* What a test file's path may contain. It goes into tests.one in single
+   quotes (fillFile), so ( ) [ ] are harmless: Next.js page folders use them,
+   e.g. app/(app)/dateien/[id]. Quotes, spaces, $ and the like are refused. */
+const SAFE_PATH = /^[\w./@+()[\]-]+$/;
+
+/* tests.one with {file} filled in: in single quotes, unless the command
+   already quotes {file} itself ('{file}' or "{file}"). */
+export function fillFile(template, file) {
+  return template.replace(/(['"]?)\{file\}\1/g, (m, q) => (q ? q + file + q : `'${file}'`));
+}
+
+/* The agent cannot delete a file (it has no shell command for it), so a NEW
+   file it emptied counts as deleted: removed here before anything is
+   proven or committed. A new empty __init__.py, .gitkeep or .keep is kept,
+   since those are empty on purpose. Returns the removed paths. */
+const KEEP_EMPTY = new Set(['__init__.py', '.gitkeep', '.keep']);
+export function dropEmptiedFiles(cwd) {
+  const gone = [];
+  for (const c of changes(cwd)) {
+    if (c.status !== 'A' || KEEP_EMPTY.has(path.basename(c.file))) continue;
+    const f = path.join(cwd, c.file);
+    if (fs.lstatSync(f).isFile() && fs.statSync(f).size === 0) { fs.rmSync(f); gone.push(c.file); }
+  }
+  return gone;
+}
 
 export function prove(cwd, config) {
   const steps = [];
   const fail = (reason) => ({ ok: false, reason, steps });
+  dropEmptiedFiles(cwd);
   const all = changes(cwd);
   if (!all.length) return fail('no change was made');
   const touched = all.filter(c => isProtected(c.file, config.protected)).map(c => c.file);
@@ -101,7 +126,7 @@ export function prove(cwd, config) {
   if (bad) return fail('a test file name has characters the workflow will not put on a command line: ' + bad);
   const source = all.filter(c => !c.file.startsWith(config.tests.dir));
   if (!source.length) return fail('only tests changed: there is no fix to prove');
-  const runTests = () => testFiles.map(f => sh(config.tests.one.replaceAll('{file}', f), { cwd }));
+  const runTests = () => testFiles.map(f => sh(fillFile(config.tests.one, f), { cwd }));
 
   /* red: the same tests on the code without the fix */
   const patch = path.join(cwd, '.implement', 'fix.patch');

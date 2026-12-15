@@ -291,7 +291,7 @@ checks:
 
 tests:
   run: npm test                 # the whole suite (required)
-  one: node --test {file}       # one test file; {file} is replaced (required)
+  one: node --test {file}       # one test file; {file} becomes its path in single quotes (required)
   dir: test/                    # where a new regression test goes (required)
   example: test/server.test.mjs # a test that shows how this repo tests (recommended)
 
@@ -311,7 +311,13 @@ Rules for the fields:
 - Each command must be a single line without backticks or `$(...)`.
 - A new regression test must be a file in `tests.dir` whose name contains
   `test` or `spec` (for example `test/issue-12.test.mjs` or
-  `tests/test_issue_12.py`).
+  `tests/test_issue_12.py`). Its path may contain letters, digits,
+  `. / @ + - _` and `( ) [ ]` (Next.js page folders such as `app/(app)/[id]/`);
+  the workflow puts it into `tests.one` in single quotes. Spaces, quotes and
+  `$` are refused.
+- The agent cannot delete files. A new file it emptied counts as deleted: the
+  workflow removes it before the proof (an empty `__init__.py`, `.gitkeep` or
+  `.keep` stays).
 - During the proof, every change outside `tests.dir` is temporarily removed.
   Helpers the test needs must therefore already exist in the repository or be
   added inside `tests.dir`.
