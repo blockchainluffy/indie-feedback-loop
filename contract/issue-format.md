@@ -12,6 +12,10 @@ are filed in the app's repository; feedback in the shared feedback repository
 (`FEEDBACK_REPO`), with the app's repository name in front of the title, for
 example `[indie-chat] The new sidebar is much easier to use`.
 
+Issues are written in English, whatever the language of the report, the app
+or its code. Text from the app's interface, the report or the code is quoted
+exactly as it is (for example "2,4 MB" or a German button label).
+
 ## Bug
 
 The implementation workflow relies on these sections: it writes the

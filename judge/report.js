@@ -206,6 +206,28 @@ export function filing({ verdict, appRepo, upstreamRepo = null, feedbackRepo = n
   return { repo, title: verdict.issue.title, labels };
 }
 
+/* Creates the issue, with one more try when GitHub fails on its side: a 5xx
+   answer, a timeout or a dropped connection. GitHub can answer 500 and still
+   have created the issue, so before the second try it looks for an issue that
+   already carries this report's id (renderIssue writes it in the footer) and
+   returns that one instead of filing it twice. A 4xx (a wrong token, a missing
+   repository) is not retried. gh(method, url, body) calls the GitHub API and
+   throws an Error with .status for an HTTP error. */
+export async function postIssue({ gh, repo, title, body, labels, reportId, wait = ms => new Promise(r => setTimeout(r, ms)) }) {
+  const create = () => gh('POST', `/repos/${repo}/issues`, { title, body, labels });
+  try {
+    return await create();
+  } catch (e) {
+    const gitHubSide = e.status ? e.status >= 500 : true;
+    if (!gitHubSide) throw e;
+    console.warn(`${reportId}: GitHub failed to create the issue (${e.message.slice(0, 120)}), trying once more`);
+    await wait(5000);
+    const recent = await gh('GET', `/repos/${repo}/issues?state=all&labels=${encodeURIComponent(labels[0])}&sort=created&direction=desc&per_page=20`);
+    const already = recent.find(i => !i.pull_request && String(i.body || '').includes('`' + reportId + '`'));
+    return already || create();
+  }
+}
+
 /* Whether a valid verdict may be filed. One run of the same model can call a
    borderline report valid and the next run invalid (it happened: 0.55 valid,
    then 0.70 invalid, on the same code and screenshot), so a filing needs the
