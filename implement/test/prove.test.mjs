@@ -4,7 +4,7 @@ import { execSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { prove, parseCheck, criteriaIds, isTestFile, prSummary, sh, fullDiff } from '../core.mjs';
+import { prove, parseCheck, criteriaIds, isTestFile, prSummary, sh, fullDiff, fillFile } from '../core.mjs';
 import { parseRepoConfig } from '../../lib/repo-config.mjs';
 
 /* The repo's commands run in bubblewrap (core.mjs sh). Where it cannot run
@@ -76,6 +76,49 @@ test('a new source file is taken out for the red run and put back', () => {
   const p = prove(r.dir, CONFIG);
   assert.equal(p.ok, true, p.reason);
   assert.ok(fs.existsSync(path.join(r.dir, 'sum.js')));
+});
+
+test('a test in a Next.js page folder, with ( ) and [ ] in its path, is proven', () => {
+  const r = repo();
+  r.w('test/(app)/[id]/add.test.mjs', REPRO.replace("'../add.js'", "'../../../add.js'"));
+  r.w('add.js', 'export const add = (a, b) => a + b;\n');
+  /* plain `node <file>` runs one test file as it is; `node --test <file>` would
+     read [id] as a glob and find nothing (Vitest, as in the studio, takes the
+     path as it is) */
+  const p = prove(r.dir, { ...CONFIG, tests: { ...CONFIG.tests, one: 'node {file}' } });
+  assert.equal(p.ok, true, p.reason + JSON.stringify(p.steps, null, 1));
+  assert.deepEqual(p.testFiles, ['test/(app)/[id]/add.test.mjs']);
+  assert.ok(p.steps.find(s => s.step.startsWith('without')).cmd.includes("'test/(app)/[id]/add.test.mjs'"), 'the path goes in quoted');
+});
+
+test('a test file name with a space, a quote or a $ is still refused', () => {
+  for (const name of ['test/a b.test.mjs', "test/a'b.test.mjs", 'test/a$b.test.mjs']) {
+    const r = repo();
+    r.w(name, REPRO);
+    r.w('add.js', 'export const add = (a, b) => a + b;\n');
+    assert.match(prove(r.dir, CONFIG).reason, /characters the workflow will not put on a command line/, name);
+  }
+});
+
+test('tests.one gets the path in single quotes, unless it quotes {file} itself', () => {
+  assert.equal(fillFile('pnpm exec vitest run {file}', 'app/(app)/x.test.ts'), "pnpm exec vitest run 'app/(app)/x.test.ts'");
+  assert.equal(fillFile("node --test '{file}'", 'test/a.test.mjs'), "node --test 'test/a.test.mjs'");
+  assert.equal(fillFile('pytest "{file}" -q', 'tests/test_a.py'), 'pytest "tests/test_a.py" -q');
+});
+
+test('a new file the agent emptied counts as deleted, an empty __init__.py stays', () => {
+  const r = repo();
+  r.w('test/add.test.mjs', REPRO);
+  r.w('add.js', 'export const add = (a, b) => a + b;\n');
+  r.w('test/(app)/old.test.mjs', '');      /* a test it moved, emptied: its old place */
+  r.w('probe.js', '');                     /* a helper it no longer wants */
+  r.w('pkg/__init__.py', '');              /* empty on purpose */
+  const p = prove(r.dir, CONFIG);
+  assert.equal(p.ok, true, p.reason);
+  assert.deepEqual(p.testFiles, ['test/add.test.mjs']);
+  assert.equal(fs.existsSync(path.join(r.dir, 'test/(app)/old.test.mjs')), false);
+  assert.equal(fs.existsSync(path.join(r.dir, 'probe.js')), false);
+  assert.equal(fs.existsSync(path.join(r.dir, 'pkg/__init__.py')), true);
 });
 
 test('the independent check counts only a full yes', () => {

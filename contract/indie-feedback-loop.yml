@@ -21,7 +21,7 @@ checks:
 
 tests:
   run: node --test 'test/**/*.test.mjs'   # the whole suite (required)
-  one: node --test {file}                 # one test file; {file} is replaced (required)
+  one: node --test {file}                 # one test file; {file} becomes its path in single quotes (required)
   dir: test/                              # where a regression test goes (required)
   example: test/server.test.mjs           # a test that shows how this repo tests (optional)
 

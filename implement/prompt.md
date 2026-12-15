@@ -25,8 +25,11 @@ prove it with a test.
 4. Run your test again: it must pass now. Then run the repository's checks
    ({{CHECKS}}) and the whole suite (`{{TESTS_RUN}}`), and fix what they
    report. Look at your change with `git diff` and `git status`: they must
-   show only the fix, its test and any docs it updates. Delete every other
-   file you created, such as a helper script or a probe. `git status` may
+   show only the fix, its test and any docs it updates. Remove every other
+   file you created, such as a helper script, a probe or a test you moved.
+   You cannot delete files here: overwrite such a file with empty content,
+   and the workflow deletes new files that are empty (it keeps an empty
+   `__init__.py`, `.gitkeep` or `.keep`). `git status` may
    also list files the sandbox puts in place (such as `.bashrc` or
    `.mcp.json`); they are never committed, so leave them and do not mention
    them.
