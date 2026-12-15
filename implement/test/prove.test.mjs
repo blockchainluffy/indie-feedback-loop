@@ -4,7 +4,7 @@ import { execSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { prove, parseCheck, criteriaIds, isTestFile, prSummary, sh, fullDiff, fillFile } from '../core.mjs';
+import { prove, parseCheck, criteriaIds, isTestFile, isTestPath, prSummary, sh, fullDiff, fillFile } from '../core.mjs';
 import { parseRepoConfig } from '../../lib/repo-config.mjs';
 
 /* The repo's commands run in bubblewrap (core.mjs sh). Where it cannot run
@@ -119,6 +119,33 @@ test('a new file the agent emptied counts as deleted, an empty __init__.py stays
   assert.equal(fs.existsSync(path.join(r.dir, 'test/(app)/old.test.mjs')), false);
   assert.equal(fs.existsSync(path.join(r.dir, 'probe.js')), false);
   assert.equal(fs.existsSync(path.join(r.dir, 'pkg/__init__.py')), true);
+});
+
+test('test or fix is told by the file, whatever the layout', () => {
+  for (const f of ['test/add.test.mjs', 'test/helpers/server.mjs', 'tests/fixtures/data.json', 'tests/test_api.py',
+    'app/test_foo.py', 'pkg/foo_test.go', 'src/__tests__/x.ts', 'spec/models/user_spec.rb',
+    'app/src/app/(app)/dateien/dateien-sizes.test.ts', 'src/lib/x.spec.tsx']) assert.equal(isTestPath(f), true, f);
+  for (const f of ['server.js', 'project/indie-app.jsx', 'src/lib/testing.ts', 'app/src/app/(app)/dateien/page.tsx',
+    'pkg/foo.go', 'latest.json', 'contest/a.js']) assert.equal(isTestPath(f), false, f);
+});
+
+test('tests next to the code (tests.dir holds the code too): the code is the fix', () => {
+  const r = repo();
+  r.w('src/add.js', 'export const add = (a, b) => a - b;\n');
+  execSync('git add -A && git -c user.email=t@t -c user.name=t commit -qm src', { cwd: r.dir, shell: '/bin/sh' });
+  r.w('src/add.test.mjs', REPRO.replace("'../add.js'", "'./add.js'"));
+  r.w('src/add.js', 'export const add = (a, b) => a + b;\n');
+  const p = prove(r.dir, { ...CONFIG, tests: { ...CONFIG.tests, dir: 'src/' } });
+  assert.equal(p.ok, true, p.reason + JSON.stringify(p.steps, null, 1));
+  assert.deepEqual(p.testFiles, ['src/add.test.mjs']);
+  assert.ok(p.steps.find(s => s.step.startsWith('without')).code !== 0, 'red without src/add.js changed');
+});
+
+test('a separate test folder (as in indie-chat): a changed test helper is not a fix', () => {
+  const r = repo();
+  r.w('test/add.test.mjs', REPRO);
+  r.w('test/helpers/stand-in.mjs', 'export const x = 1;\n');
+  assert.match(prove(r.dir, CONFIG).reason, /only tests changed/);
 });
 
 test('the independent check counts only a full yes', () => {
