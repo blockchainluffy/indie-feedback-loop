@@ -84,8 +84,18 @@ export function changes(cwd) {
   return out.split('\n').filter(Boolean).map(l => { const [status, ...rest] = l.split('\t'); return { status: status[0], file: rest.join('\t') }; });
 }
 
-/* a regression test: a file under tests.dir whose name says it is a test */
-export const isTestFile = (file, dir) => file.startsWith(dir) && /(^|[._-])(test|spec)s?([._-]|$)|^test_/i.test(path.basename(file));
+/* A file whose name says it is a test: x.test.ts, x.spec.js, foo_test.go,
+   test_foo.py, tests.py. */
+const TEST_NAME = /(^|[._-])(test|spec)s?([._-]|$)|^test_/i;
+/* A folder that holds tests and their helpers and fixtures. */
+const TEST_DIR = /^(test|tests|__tests__|spec|specs)$/;
+/* Whether a changed file is test code rather than part of the fix: its name
+   says so, or it sits in a test folder. This covers a separate test folder
+   (test/, tests/, spec/), tests next to the code (Vitest, Jest, Go, pytest)
+   and __tests__ folders, without a setting. */
+export const isTestPath = file => TEST_NAME.test(path.basename(file)) || file.split('/').slice(0, -1).some(d => TEST_DIR.test(d));
+/* a regression test: a test file under tests.dir */
+export const isTestFile = (file, dir) => file.startsWith(dir) && TEST_NAME.test(path.basename(file));
 /* What a test file's path may contain. It goes into tests.one in single
    quotes (fillFile), so ( ) [ ] are harmless: Next.js page folders use them,
    e.g. app/(app)/dateien/[id]. Quotes, spaces, $ and the like are refused. */
@@ -124,7 +134,10 @@ export function prove(cwd, config) {
   if (!testFiles.length) return fail(`no regression test was added under ${config.tests.dir}`);
   const bad = testFiles.find(f => !SAFE_PATH.test(f));
   if (bad) return fail('a test file name has characters the workflow will not put on a command line: ' + bad);
-  const source = all.filter(c => !c.file.startsWith(config.tests.dir));
+  /* the fix: every change that is not test code (not "everything outside
+     tests.dir": in a repo with tests next to the code, tests.dir holds the
+     code too) */
+  const source = all.filter(c => !isTestPath(c.file));
   if (!source.length) return fail('only tests changed: there is no fix to prove');
   const runTests = () => testFiles.map(f => sh(fillFile(config.tests.one, f), { cwd }));
 

@@ -22,7 +22,7 @@ checks:
 tests:
   run: node --test 'test/**/*.test.mjs'   # the whole suite (required)
   one: node --test {file}                 # one test file; {file} becomes its path in single quotes (required)
-  dir: test/                              # where a regression test goes (required)
+  dir: test/                              # where a regression test goes (required); with tests next to the code, the code's root (e.g. src/)
   example: test/server.test.mjs           # a test that shows how this repo tests (optional)
 
 # Optional: the repo's own end-to-end tests against REAL services. The

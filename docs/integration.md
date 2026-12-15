@@ -315,6 +315,12 @@ Rules for the fields:
   `. / @ + - _` and `( ) [ ]` (Next.js page folders such as `app/(app)/[id]/`);
   the workflow puts it into `tests.one` in single quotes. Spaces, quotes and
   `$` are refused.
+- What is test and what is the fix is told by the file, not by `tests.dir`: a
+  file is test code if its name says so (`*.test.*`, `*.spec.*`, `*_test.*`,
+  `test_*`) or it sits in a folder named `test`, `tests`, `__tests__`, `spec`
+  or `specs`; every other changed file is the fix. So tests may live in their
+  own folder (`tests.dir: test/`) or next to the code (`tests.dir: src/`,
+  Vitest, Jest, Go, pytest). A change to test helpers alone is not a fix.
 - The agent cannot delete files. A new file it emptied counts as deleted: the
   workflow removes it before the proof (an empty `__init__.py`, `.gitkeep` or
   `.keep` stays).
