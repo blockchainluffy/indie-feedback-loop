@@ -5,7 +5,8 @@
 # checks and whole suite pass), has Claude Code (Sonnet) check every
 # acceptance criterion independently, retries once, runs the repo's own
 # end-to-end tests against real services if it has any (e2e in
-# .indie-feedback-loop.yml), and only then commits and opens a DRAFT pull request. Anything less: a comment on the issue
+# .indie-feedback-loop.yml), and only then commits and opens a pull request
+# (ready for review, not a draft). Anything less: a comment on the issue
 # saying why, and nothing pushed.
 #
 # It is an action, not a reusable workflow, so the runner fetches all of
@@ -21,7 +22,7 @@
 # read-only, no sudo, no view of other processes, nothing left running. So
 # the code the model wrote cannot reach the push token in the later steps.
 name: Implement an issue
-description: Implement a labelled issue (a bug or a feature request), prove the change, open a draft pull request
+description: Implement a labelled issue (a bug or a feature request), prove the change, open a pull request
 
 inputs:
   issue:
@@ -198,7 +199,7 @@ runs:
       shell: bash
       run: node "$SRC/implement/report.mjs"
 
-    - name: Open the draft pull request
+    - name: Open the pull request
       id: pr
       if: steps.report.outputs.status == 'proven'
       shell: bash
@@ -218,12 +219,14 @@ runs:
         pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number')
         if [ -n "$pr" ]; then
           gh pr edit "$pr" -R "$GITHUB_REPOSITORY" --title "$(cat .implement/title.txt)" --body-file .implement/body.md
+          # a pull request from an earlier run may still be a draft
+          gh pr ready "$pr" -R "$GITHUB_REPOSITORY" || true
         else
-          gh pr create -R "$GITHUB_REPOSITORY" --draft --base "$BASE" --head "$BRANCH" \
+          gh pr create -R "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" \
             --title "$(cat .implement/title.txt)" --body-file .implement/body.md
           pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number')
         fi
-        gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "The implementation agent opened a draft pull request with a proven change: #$pr"
+        gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "The implementation agent opened a pull request with a proven change: #$pr"
 
     - name: Say why there is no pull request
       if: steps.report.outputs.status != 'proven' && steps.report.outputs.status != ''

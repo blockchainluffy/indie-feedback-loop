@@ -12,7 +12,7 @@ things an app can use, and how to set each one up:
 2. **Issues to pull requests.** When a maintainer adds the label
    `implement-agent` to an issue, the app repository's GitHub Actions run the
    implementation agent. It writes a test that reproduces the problem, fixes
-   the code, proves the fix, and opens a draft pull request for a person to
+   the code, proves the fix, and opens a pull request for a person to
    review.
 
 The two parts are independent. An app can send feedback without using the
@@ -259,9 +259,9 @@ plain chats), edit the issue first.
 6. **End to end** (optional, see [End-to-end tests](#end-to-end-tests)): the
    repository's own tests against real services, run by the workflow with the
    secrets your configuration names.
-7. **Proven:** one commit on the branch `implement/issue-<n>` and a **draft**
-   pull request that carries the proof. **Not proven:** a comment on the issue
-   saying why, and nothing is pushed.
+7. **Proven:** one commit on the branch `implement/issue-<n>` and a pull request
+   (ready for review, not a draft) that carries the proof. **Not proven:** a
+   comment on the issue saying why, and nothing is pushed.
 
 The issue text is treated as untrusted input. The model can use file tools
 and only the commands your `.indie-feedback-loop.yml` lists. It cannot push, cannot
@@ -498,7 +498,7 @@ so this file must be merged there before a label can start a run.
 3. **Labels** (`bug` usually exists already):
    ```bash
    gh label create implement-agent -R <owner>/<repo> --color 5319e7 \
-     --description "Have the implementation agent open a draft PR"
+     --description "Have the implementation agent open a PR"
    gh label create validated-feedback -R <owner>/<repo> --color 0e8a16
    gh label create feature -R <owner>/<repo> --color 1d76db
    ```
@@ -506,7 +506,7 @@ so this file must be merged there before a label can start a run.
 4. **Forks**: GitHub turns Actions and Issues off on a fork. Turn both on in
    the fork's settings.
 5. **The tracking board** (optional): the agent moves the issue's card to
-   `In Progress` when it starts, and to `In Review` (a draft pull request was
+   `In Progress` when it starts, and to `In Review` (a pull request was
    opened) or `Blocked` when it ends. The Actions `GITHUB_TOKEN` cannot change
    projects, so the agent needs a credential of its own:
    - Create an environment `feedback-board` (Settings → Environments), with
@@ -562,11 +562,11 @@ pull request.
 
 ### Reading the result
 
-The run always ends with a comment on the issue, or a draft pull request.
+The run always ends with a comment on the issue, or a pull request.
 
 | Comment on the issue | Meaning | What to do |
 |---|---|---|
-| "opened a draft pull request with a proven change: #m" | Proven. | Review the pull request; its body shows the proof table and each acceptance criterion. |
+| "opened a pull request with a proven change: #m" | Proven. | Review the pull request; its body shows the proof table and each acceptance criterion. |
 | "checked this issue before implementing it and stopped" | The check before implementing said no. The comment shows which question failed and why. | Fix the issue text (or close the issue if the problem is gone) and add the label again. |
 | "could not prove the change after 2 attempt(s)" | The proof or the independent check failed twice. The comment shows the failing step and its output. | Read the reasons; clarify the issue or fix it by hand. |
 | "made no change" | The agent changed nothing, usually because it could not reproduce the problem. | Read the agent's explanation in the comment. |

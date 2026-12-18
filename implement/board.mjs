@@ -1,6 +1,6 @@
 /* Workflow step: move the issue's card on the tracking board.
    Usage: node board.mjs start   -> Status "In Progress"
-          node board.mjs end     -> "In Review" when the draft pull request
+          node board.mjs end     -> "In Review" when the pull request
                                     was opened, otherwise "Blocked"
    Env: PROJECT_OWNER, PROJECT_NUMBER, BOARD_TOKEN (a token that can change
    projects: the caller's PROJECT_TOKEN, or a token of the board's GitHub App),

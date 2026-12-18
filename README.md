@@ -16,7 +16,7 @@ Two agents that any Indie Box app can use:
    request alike. It writes a test that reproduces the problem (or checks the
    requested feature), changes the code, PROVES the change (the test fails without it and passes with it, the
    checks and the whole suite pass, and an independent check confirms every
-   acceptance criterion), and only then opens a draft pull request.
+   acceptance criterion), and only then opens a pull request.
 
 ```
  app (e.g. indie-chat)          judge (droplet)                    app repo on GitHub
@@ -26,7 +26,7 @@ Two agents that any Indie Box app can use:
                                                                          │ maintainer adds
                                                                          ▼ `implement-agent`
                                   the app repo's Actions: .github/actions/implement
-                                              reproduce ▸ fix ▸ prove ▸ check ▸ draft PR
+                                              reproduce ▸ fix ▸ prove ▸ check ▸ PR
 ```
 
 **Integrating an app:** see [docs/integration.md](docs/integration.md): how to send
@@ -116,7 +116,7 @@ What a run does (`implement/run.mjs`):
 5. **End to end** (only if `.indie-feedback-loop.yml` has `e2e`): the repo's own
    tests against real services, in a separate step with only the secrets the
    config names. A required one that fails means no PR.
-6. **Proven:** one commit on `implement/issue-<n>` and a draft PR whose body
+6. **Proven:** one commit on `implement/issue-<n>` and a pull request whose body
    carries the proof table, the end-to-end result and the check's verdict for
    each criterion.
 
@@ -135,7 +135,7 @@ Status field has the options `New`, `Todo`, `In Progress`, `In Review`,
 | New | The judge, when it files the issue |
 | Todo | A person: it should be implemented |
 | In Progress | The implementation agent, when it starts |
-| In Review | The agent, when it opened a draft pull request |
+| In Review | The agent, when it opened a pull request |
 | Blocked | The agent, when it stopped without one |
 | Done | GitHub's built-in "Item closed" workflow (the pull request says `Closes #n`) |
 
